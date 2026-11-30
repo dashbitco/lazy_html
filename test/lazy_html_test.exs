@@ -351,6 +351,20 @@ defmodule LazyHTMLTest do
     test "raises on an invalid :max_attributes" do
       assert_raise ArgumentError, fn -> LazyHTML.from_fragment("", max_attributes: -1) end
     end
+
+    test "leaves selectedcontent empty when parsing a select" do
+      html = """
+      <select>
+        <button><selectedcontent></selectedcontent></button>
+        <option selected="">One</option>
+      </select>\
+      """
+
+      assert LazyHTML.from_fragment(html) |> LazyHTML.to_html() == html
+
+      assert LazyHTML.from_document(html) |> LazyHTML.to_html() ==
+               "<html><head></head><body>#{html}</body></html>"
+    end
   end
 
   describe "to_html/1" do

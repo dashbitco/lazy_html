@@ -1,8 +1,8 @@
 defmodule LazyHTML.MixProject do
   use Mix.Project
 
-  # v2.5.0 + :lexbor-contains() feature
-  @lexbor_git_sha "244b84956a6dc7eec293781d051354f351274c46"
+  # v3.0.1
+  @lexbor_git_sha "7e278c0188489bfce6b71ced0cc900cbb31e6244"
 
   @version "0.1.17-dev"
   @description "Efficient parsing and querying of HTML documents"

@@ -332,15 +332,23 @@ void throw_limit_exceeded(ParseLimits::Exceeded exceeded,
   }
 }
 
+lxb_html_document_t *create_document() {
+  auto document = lxb_html_document_create();
+  if (document == NULL) {
+    throw std::runtime_error("failed to create document");
+  }
+
+  // Skip DOM updates such as copying option content into <selectedcontent>.
+  lxb_html_document_dom_opt_set(document, LXB_DOM_DOCUMENT_OPT_WO_EVENTS);
+  return document;
+}
+
 ExLazyHTML from_document(ErlNifEnv *env, ErlNifBinary html,
                          std::optional<uint64_t> max_depth,
                          std::optional<uint64_t> max_memory,
                          std::optional<uint64_t> max_attributes,
                          std::optional<uint64_t> timeout) {
-  auto document = lxb_html_document_create();
-  if (document == NULL) {
-    throw std::runtime_error("failed to create document");
-  }
+  auto document = create_document();
   auto document_guard =
       ScopeGuard([&]() { lxb_html_document_destroy(document); });
 
@@ -390,10 +398,7 @@ ExLazyHTML from_fragment(ErlNifEnv *env, ErlNifBinary html,
                          std::optional<uint64_t> max_memory,
                          std::optional<uint64_t> max_attributes,
                          std::optional<uint64_t> timeout) {
-  auto document = lxb_html_document_create();
-  if (document == NULL) {
-    throw std::runtime_error("failed to create document");
-  }
+  auto document = create_document();
   auto document_guard =
       ScopeGuard([&]() { lxb_html_document_destroy(document); });
 
@@ -924,10 +929,7 @@ void insert_children_from_tree(ErlNifEnv *env, lxb_html_document_t *document,
 }
 
 ExLazyHTML from_tree(ErlNifEnv *env, std::vector<fine::Term> tree) {
-  auto document = lxb_html_document_create();
-  if (document == NULL) {
-    throw std::runtime_error("failed to create document");
-  }
+  auto document = create_document();
   auto document_guard =
       ScopeGuard([&]() { lxb_html_document_destroy(document); });
 
