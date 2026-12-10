@@ -8,6 +8,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <unordered_set>
 #include <variant>
@@ -455,56 +456,108 @@ ExLazyHTML from_fragment(ErlNifEnv *env, ErlNifBinary html,
 
 FINE_NIF(from_fragment, ERL_NIF_DIRTY_JOB_CPU_BOUND);
 
-void append_escaping(std::string &html, const unsigned char *data,
-                     size_t length, size_t unescaped_prefix_size = 0) {
+bool append_bounded(std::string &html, std::string_view chunk,
+                    std::optional<size_t> max_bytes) {
+  if (!max_bytes.has_value()) {
+    html.append(chunk);
+    return false;
+  }
+
+  if (html.size() >= *max_bytes) {
+    return true;
+  }
+
+  size_t remaining = *max_bytes - html.size();
+  if (chunk.size() <= remaining) {
+    html.append(chunk);
+    return false;
+  }
+
+  size_t cut = remaining;
+  // Back up at most 3 continuation bytes so truncation does not split a valid
+  // multi-byte UTF-8 sequence, while keeping trailing ASCII before a stray 0x80..0xBF.
+  size_t back = 0;
+  while (cut > 0 && back < 3 &&
+         (static_cast<unsigned char>(chunk[cut]) & 0xC0) == 0x80) {
+    cut--;
+    back++;
+  }
+  if (cut < remaining) {
+    unsigned char lead = static_cast<unsigned char>(chunk[cut]);
+    size_t seq_len = (lead & 0xE0) == 0xC0   ? 2
+                     : (lead & 0xF0) == 0xE0 ? 3
+                     : (lead & 0xF8) == 0xF0 ? 4
+                                             : 0;
+    if (seq_len < (remaining - cut + 1)) {
+      cut = remaining;
+    }
+  }
+  html.append(chunk.substr(0, cut));
+  return true;
+}
+
+bool append_escaping(std::string &html, const unsigned char *data,
+                     size_t length, size_t unescaped_prefix_size = 0,
+                     std::optional<size_t> max_bytes = std::nullopt) {
+  if (max_bytes && html.size() >= *max_bytes) {
+    return true;
+  }
+
+  size_t remaining = max_bytes ? (*max_bytes - html.size()) : length;
   size_t offset = 0;
   size_t size = unescaped_prefix_size;
 
+  if (max_bytes && size > remaining) {
+    return append_bounded(
+        html, {reinterpret_cast<const char *>(data + offset), size}, max_bytes);
+  }
+
   for (size_t i = unescaped_prefix_size; i < length; ++i) {
     auto ch = data[i];
+    std::string_view escaped;
+
     if (ch == '<') {
-      if (size > 0) {
-        html.append(reinterpret_cast<const char *>(data + offset), size);
-      }
-      offset = i + 1;
-      size = 0;
-      html.append("&lt;");
+      escaped = "&lt;";
     } else if (ch == '>') {
-      if (size > 0) {
-        html.append(reinterpret_cast<const char *>(data + offset), size);
-      }
-      offset = i + 1;
-      size = 0;
-      html.append("&gt;");
+      escaped = "&gt;";
     } else if (ch == '&') {
-      if (size > 0) {
-        html.append(reinterpret_cast<const char *>(data + offset), size);
-      }
-      offset = i + 1;
-      size = 0;
-      html.append("&amp;");
+      escaped = "&amp;";
     } else if (ch == '"') {
-      if (size > 0) {
-        html.append(reinterpret_cast<const char *>(data + offset), size);
-      }
-      offset = i + 1;
-      size = 0;
-      html.append("&quot;");
+      escaped = "&quot;";
     } else if (ch == '\'') {
+      escaped = "&#39;";
+    }
+
+    if (!escaped.empty()) {
       if (size > 0) {
-        html.append(reinterpret_cast<const char *>(data + offset), size);
+        if (append_bounded(
+                html, {reinterpret_cast<const char *>(data + offset), size},
+                max_bytes)) {
+          return true;
+        }
       }
       offset = i + 1;
       size = 0;
-      html.append("&#39;");
+      if (append_bounded(html, escaped, max_bytes)) {
+        return true;
+      }
+      remaining = max_bytes ? (*max_bytes - html.size()) : length;
     } else {
       size++;
+      if (max_bytes && size > remaining) {
+        return append_bounded(
+            html, {reinterpret_cast<const char *>(data + offset), size},
+            max_bytes);
+      }
     }
   }
 
   if (size > 0) {
-    html.append(reinterpret_cast<const char *>(data + offset), size);
+    return append_bounded(
+        html, {reinterpret_cast<const char *>(data + offset), size}, max_bytes);
   }
+
+  return false;
 }
 
 bool is_noescape_text_node(lxb_dom_node_t *node) {
@@ -551,8 +604,9 @@ lxb_dom_node_t *template_aware_first_child(lxb_dom_node_t *node) {
   }
 }
 
-void append_node_html(lxb_dom_node_t *node, bool skip_whitespace_nodes,
-                      std::string &html) {
+bool append_node_html(lxb_dom_node_t *node, bool skip_whitespace_nodes,
+                      std::string &html,
+                      std::optional<size_t> max_bytes = std::nullopt) {
   // We use an explicit stack instead of recursion to avoid stack
   // overflow on deeply nested trees.
   struct StackFrame {
@@ -568,27 +622,43 @@ void append_node_html(lxb_dom_node_t *node, bool skip_whitespace_nodes,
     if (current->type == LXB_DOM_NODE_TYPE_TEXT) {
       auto character_data = lxb_dom_interface_character_data(current);
 
-      auto whitespace_size = leading_whitespace_size(
-          character_data->data.data, character_data->data.length);
+      auto whitespace_size =
+          skip_whitespace_nodes
+              ? leading_whitespace_size(character_data->data.data,
+                                        character_data->data.length)
+              : 0;
 
       if (whitespace_size == character_data->data.length &&
           skip_whitespace_nodes) {
         // Append nothing
       } else {
         if (is_noescape_text_node(current)) {
-          html.append(reinterpret_cast<char *>(character_data->data.data),
-                      character_data->data.length);
+          if (append_bounded(
+                  html,
+                  {reinterpret_cast<const char *>(character_data->data.data),
+                   character_data->data.length},
+                  max_bytes)) {
+            return true;
+          }
         } else {
-          append_escaping(html, character_data->data.data,
-                          character_data->data.length, whitespace_size);
+          if (append_escaping(html, character_data->data.data,
+                              character_data->data.length, whitespace_size,
+                              max_bytes)) {
+            return true;
+          }
         }
       }
     } else if (current->type == LXB_DOM_NODE_TYPE_COMMENT) {
       auto character_data = lxb_dom_interface_character_data(current);
-      html.append("<!--");
-      html.append(reinterpret_cast<char *>(character_data->data.data),
-                  character_data->data.length);
-      html.append("-->");
+      if (append_bounded(html, "<!--", max_bytes) ||
+          append_bounded(
+              html,
+              {reinterpret_cast<const char *>(character_data->data.data),
+               character_data->data.length},
+              max_bytes) ||
+          append_bounded(html, "-->", max_bytes)) {
+        return true;
+      }
     } else if (current->type == LXB_DOM_NODE_TYPE_ELEMENT) {
       auto element = lxb_dom_interface_element(current);
       size_t name_length;
@@ -596,31 +666,46 @@ void append_node_html(lxb_dom_node_t *node, bool skip_whitespace_nodes,
       if (name == NULL) {
         throw std::runtime_error("failed to read tag name");
       }
-      html.append("<");
-      html.append(reinterpret_cast<const char *>(name), name_length);
+      if (append_bounded(html, "<", max_bytes) ||
+          append_bounded(html, {reinterpret_cast<const char *>(name), name_length},
+                         max_bytes)) {
+        return true;
+      }
 
       for (auto attribute = lxb_dom_element_first_attribute(element);
            attribute != NULL;
            attribute = lxb_dom_element_next_attribute(attribute)) {
-        html.append(" ");
+        if (append_bounded(html, " ", max_bytes)) {
+          return true;
+        }
 
-        size_t name_length;
-        auto name = lxb_dom_attr_qualified_name(attribute, &name_length);
-        html.append(reinterpret_cast<const char *>(name), name_length);
-
-        html.append("=\"");
+        size_t attr_name_length;
+        auto attr_name =
+            lxb_dom_attr_qualified_name(attribute, &attr_name_length);
+        if (append_bounded(
+                html,
+                {reinterpret_cast<const char *>(attr_name), attr_name_length},
+                max_bytes) ||
+            append_bounded(html, "=\"", max_bytes)) {
+          return true;
+        }
 
         size_t value_length;
         auto value = lxb_dom_attr_value(attribute, &value_length);
-        append_escaping(html, value, value_length);
-
-        html.append("\"");
+        if (append_escaping(html, value, value_length, 0, max_bytes) ||
+            append_bounded(html, "\"", max_bytes)) {
+          return true;
+        }
       }
 
       if (lxb_html_node_is_void(current)) {
-        html.append("/>");
+        if (append_bounded(html, "/>", max_bytes)) {
+          return true;
+        }
       } else {
-        html.append(">");
+        if (append_bounded(html, ">", max_bytes)) {
+          return true;
+        }
 
         auto closing = std::string("</");
         closing.append(reinterpret_cast<const char *>(name), name_length);
@@ -629,9 +714,12 @@ void append_node_html(lxb_dom_node_t *node, bool skip_whitespace_nodes,
         auto first_child = template_aware_first_child(current);
 
         if (first_child == nullptr) {
-          html.append(closing);
+          if (append_bounded(html, closing, max_bytes)) {
+            return true;
+          }
         } else {
-          stack.push_back({lxb_dom_node_next(first_child), std::move(closing)});
+          stack.push_back(
+              {lxb_dom_node_next(first_child), std::move(closing)});
           // Immediately process the child.
           current = first_child;
           continue;
@@ -649,28 +737,37 @@ void append_node_html(lxb_dom_node_t *node, bool skip_whitespace_nodes,
         break;
       }
 
-      html.append(frame.closing_tag);
+      if (append_bounded(html, frame.closing_tag, max_bytes)) {
+        return true;
+      }
       stack.pop_back();
     }
 
     if (stack.empty()) {
-      return;
+      return false;
     }
   }
 }
 
-std::string to_html(ErlNifEnv *env, ExLazyHTML ex_lazy_html,
-                    bool skip_whitespace_nodes) {
+std::tuple<std::string, bool> to_html(ErlNifEnv *env, ExLazyHTML ex_lazy_html,
+                                      bool skip_whitespace_nodes,
+                                      std::optional<std::uint64_t> max_bytes) {
   auto string = std::string();
+  std::optional<size_t> limit =
+      max_bytes.has_value()
+          ? std::optional<size_t>(static_cast<size_t>(*max_bytes))
+          : std::nullopt;
 
   for (auto node : ex_lazy_html.resource->nodes) {
-    append_node_html(node, skip_whitespace_nodes, string);
+    if (append_node_html(node, skip_whitespace_nodes, string, limit)) {
+      return std::make_tuple(std::move(string), true);
+    }
   }
 
-  return string;
+  return std::make_tuple(std::move(string), false);
 }
 
-FINE_NIF(to_html, 0);
+FINE_NIF(to_html, ERL_NIF_DIRTY_JOB_CPU_BOUND);
 
 ERL_NIF_TERM attributes_to_term(ErlNifEnv *env, lxb_dom_element_t *element,
                                 bool sort_attributes) {
@@ -807,7 +904,7 @@ fine::Term to_tree(ErlNifEnv *env, ExLazyHTML ex_lazy_html,
                                    static_cast<unsigned int>(tree.size()));
 }
 
-FINE_NIF(to_tree, 0);
+FINE_NIF(to_tree, ERL_NIF_DIRTY_JOB_CPU_BOUND);
 
 std::optional<uintptr_t> get_tag_namespace(ErlNifBinary name) {
   if (strncmp("svg", reinterpret_cast<char *>(name.data), name.size) == 0) {
@@ -952,7 +1049,7 @@ ExLazyHTML from_tree(ErlNifEnv *env, std::vector<fine::Term> tree) {
   return ExLazyHTML(fine::make_resource<LazyHTML>(document_ref, nodes, false));
 }
 
-FINE_NIF(from_tree, 0);
+FINE_NIF(from_tree, ERL_NIF_DIRTY_JOB_CPU_BOUND);
 
 lxb_css_selector_list_t *parse_css_selector(lxb_css_parser_t *parser,
                                             ErlNifBinary css_selector) {
@@ -1084,7 +1181,7 @@ ExLazyHTML filter(ErlNifEnv *env, ExLazyHTML ex_lazy_html,
       ex_lazy_html.resource->document_ref, nodes, true));
 }
 
-FINE_NIF(filter, 0);
+FINE_NIF(filter, ERL_NIF_DIRTY_JOB_CPU_BOUND);
 
 bool matches_id(lxb_dom_node_t *node, ErlNifBinary *id) {
   if (node->type == LXB_DOM_NODE_TYPE_ELEMENT) {
@@ -1142,7 +1239,7 @@ ExLazyHTML query_by_id(ErlNifEnv *env, ExLazyHTML ex_lazy_html,
       ex_lazy_html.resource->document_ref, nodes, true));
 }
 
-FINE_NIF(query_by_id, 0);
+FINE_NIF(query_by_id, ERL_NIF_DIRTY_JOB_CPU_BOUND);
 
 ExLazyHTML child_nodes(ErlNifEnv *env, ExLazyHTML ex_lazy_html) {
   auto nodes = std::vector<lxb_dom_node_t *>();
@@ -1158,7 +1255,7 @@ ExLazyHTML child_nodes(ErlNifEnv *env, ExLazyHTML ex_lazy_html) {
       ex_lazy_html.resource->document_ref, nodes, true));
 }
 
-FINE_NIF(child_nodes, 0);
+FINE_NIF(child_nodes, ERL_NIF_DIRTY_JOB_CPU_BOUND);
 
 ExLazyHTML parent_node(ErlNifEnv *env, ExLazyHTML ex_lazy_html) {
   bool is_fragment = ex_lazy_html.resource->document_ref->is_fragment;
@@ -1389,7 +1486,7 @@ std::string text(ErlNifEnv *env, ExLazyHTML ex_lazy_html,
   return content;
 }
 
-FINE_NIF(text, 0);
+FINE_NIF(text, ERL_NIF_DIRTY_JOB_CPU_BOUND);
 
 std::vector<fine::Term> attribute(ErlNifEnv *env, ExLazyHTML ex_lazy_html,
                                   ErlNifBinary name) {
@@ -1415,7 +1512,7 @@ std::vector<fine::Term> attribute(ErlNifEnv *env, ExLazyHTML ex_lazy_html,
   return values;
 }
 
-FINE_NIF(attribute, 0);
+FINE_NIF(attribute, ERL_NIF_DIRTY_JOB_CPU_BOUND);
 
 std::vector<fine::Term> attributes(ErlNifEnv *env, ExLazyHTML ex_lazy_html) {
   auto list = std::vector<fine::Term>();
@@ -1430,21 +1527,30 @@ std::vector<fine::Term> attributes(ErlNifEnv *env, ExLazyHTML ex_lazy_html) {
   return list;
 }
 
-FINE_NIF(attributes, 0);
+FINE_NIF(attributes, ERL_NIF_DIRTY_JOB_CPU_BOUND);
 
-std::tuple<std::vector<ExLazyHTML>, bool> nodes(ErlNifEnv *env,
-                                                ExLazyHTML ex_lazy_html) {
+std::tuple<std::uint64_t, std::vector<ExLazyHTML>, bool>
+nodes(ErlNifEnv *env, ExLazyHTML ex_lazy_html,
+      std::optional<std::uint64_t> limit) {
+  const auto &all_nodes = ex_lazy_html.resource->nodes;
+  std::uint64_t total = all_nodes.size();
+  size_t count = (limit.has_value() && *limit < total)
+                     ? static_cast<size_t>(*limit)
+                     : all_nodes.size();
   auto list = std::vector<ExLazyHTML>();
+  list.reserve(count);
 
-  for (auto node : ex_lazy_html.resource->nodes) {
+  for (size_t i = 0; i < count; ++i) {
     list.push_back(ExLazyHTML(fine::make_resource<LazyHTML>(
-        ex_lazy_html.resource->document_ref, std::vector({node}), true)));
+        ex_lazy_html.resource->document_ref, std::vector({all_nodes[i]}),
+        true)));
   }
 
-  return std::make_tuple(list, ex_lazy_html.resource->from_selector);
+  return std::make_tuple(total, std::move(list),
+                         ex_lazy_html.resource->from_selector);
 }
 
-FINE_NIF(nodes, 0);
+FINE_NIF(nodes, ERL_NIF_DIRTY_JOB_CPU_BOUND);
 
 std::uint64_t num_nodes(ErlNifEnv *env, ExLazyHTML ex_lazy_html) {
   return ex_lazy_html.resource->nodes.size();
@@ -1472,7 +1578,7 @@ std::vector<fine::Term> tag(ErlNifEnv *env, ExLazyHTML ex_lazy_html) {
   return values;
 }
 
-FINE_NIF(tag, 0);
+FINE_NIF(tag, ERL_NIF_DIRTY_JOB_CPU_BOUND);
 
 } // namespace lazy_html
 
