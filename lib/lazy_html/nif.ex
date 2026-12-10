@@ -14,7 +14,7 @@ defmodule LazyHTML.NIF do
 
   def from_document(_html, _max_depth, _max_memory, _max_attributes, _timeout), do: err!()
   def from_fragment(_html, _max_depth, _max_memory, _max_attributes, _timeout), do: err!()
-  def to_html(_lazy_html, _skip_whitespace_nodes), do: err!()
+  def to_html(_lazy_html, _skip_whitespace_nodes, _max_bytes), do: err!()
   def to_tree(_lazy_html, _sort_attributes, _skip_whitespace_nodes), do: err!()
   def from_tree(_tree), do: err!()
   def query(_lazy_html, _css_selector), do: err!()
@@ -28,7 +28,7 @@ defmodule LazyHTML.NIF do
   def attribute(_lazy_html, _name), do: err!()
   def attributes(_lazy_html), do: err!()
   def tag(_lazy_html), do: err!()
-  def nodes(_lazy_html), do: err!()
+  def nodes(_lazy_html, _limit), do: err!()
   def num_nodes(_lazy_html), do: err!()
 
   defp err!(), do: :erlang.nif_error(:not_loaded)

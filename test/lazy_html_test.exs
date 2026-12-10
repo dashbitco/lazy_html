@@ -1039,6 +1039,52 @@ defmodule LazyHTMLTest do
                <span>world</span>
              >\
              """
+
+      assert inspect(lazy_html, limit: 0) ==
+               "#LazyHTML<\n  2 nodes\n  \n  [2 more]\n>"
+    end
+
+    test "bounds inspect output for large documents and many nodes" do
+      large = String.duplicate("<span>item</span>", 2_000)
+      lazy_html = LazyHTML.from_fragment(large)
+      inspected = inspect(lazy_html, limit: 2, printable_limit: 16)
+      assert inspected =~ "2000 nodes"
+      assert inspected =~ "[1998 more]"
+      assert byte_size(inspected) < 1_000
+
+      huge_text = "<p>" <> String.duplicate("🚀", 2_000) <> "</p>"
+      single = LazyHTML.from_fragment(huge_text)
+      inspected_single = inspect(single, printable_limit: 8)
+      assert inspected_single =~ "<p>🚀🚀🚀🚀🚀[...]"
+
+      family_text = "<p>" <> String.duplicate("👨‍👩‍👧‍👦", 30) <> "</p>"
+      family = LazyHTML.from_fragment(family_text)
+      inspected_family = inspect(family, printable_limit: 8)
+      assert inspected_family =~ "<p>👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦[...]"
+
+      combining = LazyHTML.from_fragment("a" <> String.duplicate("\u0301", 100))
+      assert inspect(combining, printable_limit: 1) =~ "\n  a"
+
+      huge_limit =
+        inspect(LazyHTML.from_fragment("<p>ok</p>"),
+          limit: Integer.pow(2, 100),
+          printable_limit: Integer.pow(2, 100)
+        )
+
+      assert huge_limit =~ "<p>ok</p>"
+
+      {malformed_html, true} =
+        LazyHTML.from_fragment("<p>" <> :binary.copy(<<0x80>>, 8_192) <> "</p>")
+        |> LazyHTML.NIF.to_html(false, 40)
+
+      assert byte_size(malformed_html) <= 40
+
+      {stray_cont_html, true} =
+        LazyHTML.from_tree([{"p", [], [<<97, 98, 99, 128, 100>>]}])
+        |> LazyHTML.NIF.to_html(false, 6)
+
+      # "<p>" (3 bytes) + "abc" (3 bytes) fits completely without dropping 'c' before stray 0x80.
+      assert stray_cont_html == "<p>abc"
     end
   end
 
