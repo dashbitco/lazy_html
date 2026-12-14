@@ -110,6 +110,14 @@ LazyHTML.from_tree(tree)
 
 <!-- Docs -->
 
+## Building with system Lexbor
+
+On Unix, set `LAZY_HTML_SYSTEM_LEXBOR=true` or `1` before compiling
+LazyHTML to build the NIF from source and link against the system
+Lexbor instead of downloading a precompiled NIF or building the pinned
+copy of Lexbor. The compiler and linker must be able to find the Lexbor
+headers and library.
+
 ## License
 
     Copyright (c) 2025 Dashbit

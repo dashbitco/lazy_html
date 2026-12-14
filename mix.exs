@@ -26,6 +26,7 @@ defmodule LazyHTML.MixProject do
         }
       end,
       # Precompilation
+      make_force_build: System.get_env("LAZY_HTML_SYSTEM_LEXBOR") in ["true", "1"],
       make_precompiler: {:nif, CCPrecompiler},
       make_precompiler_url: "#{@github_url}/releases/download/v#{@version}/@{artefact_filename}",
       make_precompiler_filename: "liblazy_html",
