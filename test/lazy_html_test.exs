@@ -1039,6 +1039,18 @@ defmodule LazyHTMLTest do
                <span>world</span>
              >\
              """
+
+      assert inspect(lazy_html, limit: 0) == "#LazyHTML<\n  2 nodes\n  \n  [2 more]\n>"
+      assert inspect(lazy_html, limit: :infinity) == inspect(lazy_html)
+      assert inspect(lazy_html, limit: 2 ** 100) == inspect(lazy_html)
+    end
+
+    test "only wraps the requested root nodes" do
+      lazy_html = LazyHTML.from_fragment("<p>one</p><p>two</p><p>three</p>")
+
+      assert {[first], false} = LazyHTML.NIF.nodes(lazy_html, 1)
+      assert LazyHTML.to_html(first) == "<p>one</p>"
+      assert {[], false} = LazyHTML.NIF.nodes(lazy_html, 0)
     end
   end
 

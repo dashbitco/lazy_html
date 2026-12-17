@@ -688,10 +688,12 @@ defimpl Inspect, for: LazyHTML do
   import Inspect.Algebra
 
   def inspect(lazy_html, opts) do
-    {nodes, from_selector} = LazyHTML.NIF.nodes(lazy_html)
+    count = LazyHTML.NIF.num_nodes(lazy_html)
+    limit = min(opts.limit, count)
+    {nodes, from_selector} = LazyHTML.NIF.nodes(lazy_html, limit)
 
     info =
-      case length(nodes) do
+      case count do
         1 -> "1 node"
         n -> "#{n} nodes"
       end
@@ -704,16 +706,21 @@ defimpl Inspect, for: LazyHTML do
       end
 
     inner =
-      if nodes == [] do
+      if count == 0 do
         empty()
       else
         items = Enum.with_index(nodes, 1)
-        {items, last_doc} = apply_limit(items, opts.limit)
 
         inner =
           concat(Enum.map_intersperse(items, concat(separator(), line()), &node_to_doc(&1, opts)))
 
-        inner = concat([inner, last_doc])
+        inner =
+          if count > limit do
+            concat([inner, separator(), line(), "[#{count - limit} more]"])
+          else
+            inner
+          end
+
         concat([separator(), nest(concat(line(), inner), 2)])
       end
 
@@ -732,15 +739,6 @@ defimpl Inspect, for: LazyHTML do
     defp separator(), do: line()
   else
     defp separator(), do: empty()
-  end
-
-  defp apply_limit(items, :infinity), do: {items, empty()}
-
-  defp apply_limit(items, limit) do
-    case Enum.split(items, limit) do
-      {items, []} -> {items, empty()}
-      {items, more} -> {items, concat([separator(), line(), "[#{length(more)} more]"])}
-    end
   end
 
   defp node_to_doc({%LazyHTML{} = node, number}, opts) do

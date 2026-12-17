@@ -1432,16 +1432,19 @@ std::vector<fine::Term> attributes(ErlNifEnv *env, ExLazyHTML ex_lazy_html) {
 
 FINE_NIF(attributes, 0);
 
-std::tuple<std::vector<ExLazyHTML>, bool> nodes(ErlNifEnv *env,
-                                                ExLazyHTML ex_lazy_html) {
+std::tuple<std::vector<ExLazyHTML>, bool>
+nodes(ErlNifEnv *env, ExLazyHTML ex_lazy_html, std::optional<uint64_t> limit) {
+  const auto &nodes = ex_lazy_html.resource->nodes;
+  auto count = std::min<uint64_t>(nodes.size(), limit.value_or(nodes.size()));
   auto list = std::vector<ExLazyHTML>();
+  list.reserve(count);
 
-  for (auto node : ex_lazy_html.resource->nodes) {
+  for (size_t i = 0; i < count; ++i) {
     list.push_back(ExLazyHTML(fine::make_resource<LazyHTML>(
-        ex_lazy_html.resource->document_ref, std::vector({node}), true)));
+        ex_lazy_html.resource->document_ref, std::vector({nodes[i]}), true)));
   }
 
-  return std::make_tuple(list, ex_lazy_html.resource->from_selector);
+  return std::make_tuple(std::move(list), ex_lazy_html.resource->from_selector);
 }
 
 FINE_NIF(nodes, 0);
