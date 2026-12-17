@@ -5,7 +5,7 @@ C_SRC := $(shell pwd)/c_src
 CPPFLAGS := -shared -fPIC -fvisibility=hidden -std=c++17 -Wall -Wextra -Wno-unused-parameter -Wno-comment
 CPPFLAGS += -I$(ERTS_INCLUDE_DIR) -I$(FINE_INCLUDE_DIR)
 
-ifneq ($(filter true 1,$(LAZY_HTML_SYSTEM_LEXBOR)),)
+ifeq ($(USE_SYSTEM_LEXBOR),true)
 	LDLIBS += -llexbor
 else
 	LEXBOR_DIR := $(shell pwd)/_build/c/third_party/lexbor/$(LEXBOR_GIT_SHA)
