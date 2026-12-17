@@ -191,8 +191,7 @@ defmodule LazyHTML do
   def to_html(%LazyHTML{} = lazy_html, opts \\ []) when is_list(opts) do
     opts = Keyword.validate!(opts, skip_whitespace_nodes: false)
 
-    {html, false} = LazyHTML.NIF.to_html(lazy_html, opts[:skip_whitespace_nodes], nil)
-    html
+    LazyHTML.NIF.to_html(lazy_html, opts[:skip_whitespace_nodes])
   end
 
   @doc """
@@ -688,19 +687,11 @@ end
 defimpl Inspect, for: LazyHTML do
   import Inspect.Algebra
 
-  @max_limit 0xFFFFFFFF
-  @max_printable_limit 0x1FFFFFF
-
   def inspect(lazy_html, opts) do
-    nif_limit =
-      if is_integer(opts.limit) and opts.limit >= 0 and opts.limit <= @max_limit do
-        opts.limit
-      end
-
-    {count, nodes, from_selector} = LazyHTML.NIF.nodes(lazy_html, nif_limit)
+    {nodes, from_selector} = LazyHTML.NIF.nodes(lazy_html)
 
     info =
-      case count do
+      case length(nodes) do
         1 -> "1 node"
         n -> "#{n} nodes"
       end
@@ -713,17 +704,11 @@ defimpl Inspect, for: LazyHTML do
       end
 
     inner =
-      if count == 0 do
+      if nodes == [] do
         empty()
       else
         items = Enum.with_index(nodes, 1)
-
-        last_doc =
-          if opts.limit != :infinity and count > opts.limit do
-            concat([separator(), line(), "[#{count - opts.limit} more]"])
-          else
-            empty()
-          end
+        {items, last_doc} = apply_limit(items, opts.limit)
 
         inner =
           concat(Enum.map_intersperse(items, concat(separator(), line()), &node_to_doc(&1, opts)))
@@ -749,20 +734,20 @@ defimpl Inspect, for: LazyHTML do
     defp separator(), do: empty()
   end
 
+  defp apply_limit(items, :infinity), do: {items, empty()}
+
+  defp apply_limit(items, limit) do
+    case Enum.split(items, limit) do
+      {items, []} -> {items, empty()}
+      {items, more} -> {items, concat([separator(), line(), "[#{length(more)} more]"])}
+    end
+  end
+
   defp node_to_doc({%LazyHTML{} = node, number}, opts) do
-    {html, truncated?} =
-      case opts.printable_limit do
-        limit when is_integer(limit) and limit >= 0 and limit <= @max_printable_limit ->
-          max_bytes = (limit + 1) * 64 + 256
-          LazyHTML.NIF.to_html(node, false, max_bytes)
-
-        _ ->
-          LazyHTML.NIF.to_html(node, false, nil)
-      end
-
     html_doc =
-      html
-      |> apply_printable_limit(opts.printable_limit, truncated?)
+      node
+      |> LazyHTML.to_html()
+      |> apply_printable_limit(opts.printable_limit)
       |> String.replace(~r/^\s+/, "[whitespace]")
       |> String.replace(~r/\s+$/, "[whitespace]")
       |> String.split("\n")
@@ -776,26 +761,12 @@ defimpl Inspect, for: LazyHTML do
     ])
   end
 
-  defp apply_printable_limit(string, :infinity, false), do: string
+  defp apply_printable_limit(string, :infinity), do: string
 
-  defp apply_printable_limit(string, limit, truncated?) do
+  defp apply_printable_limit(string, limit) do
     case String.split_at(string, limit) do
-      {left, ""} when truncated? ->
-        left = if String.length(left) > 1, do: drop_trailing_grapheme(left), else: left
-        left <> "[...]"
-
-      {left, ""} ->
-        left
-
-      {left, _more} ->
-        left <> "[...]"
-    end
-  end
-
-  defp drop_trailing_grapheme(string) do
-    case String.length(string) do
-      0 -> ""
-      len -> String.slice(string, 0, len - 1)
+      {left, ""} -> left
+      {left, _more} -> left <> "[...]"
     end
   end
 end
@@ -810,7 +781,7 @@ defimpl Enumerable, for: LazyHTML do
   def slice(_lazy_html), do: {:error, __MODULE__}
 
   def reduce(%LazyHTML{} = lazy_html, acc, fun) do
-    {_count, nodes, _from_selector} = LazyHTML.NIF.nodes(lazy_html, nil)
+    {nodes, _from_selector} = LazyHTML.NIF.nodes(lazy_html)
     Enumerable.reduce(nodes, acc, fun)
   end
 end
