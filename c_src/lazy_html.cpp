@@ -670,7 +670,7 @@ std::string to_html(ErlNifEnv *env, ExLazyHTML ex_lazy_html,
   return string;
 }
 
-FINE_NIF(to_html, 0);
+FINE_NIF(to_html, ERL_NIF_DIRTY_JOB_CPU_BOUND);
 
 ERL_NIF_TERM attributes_to_term(ErlNifEnv *env, lxb_dom_element_t *element,
                                 bool sort_attributes) {
@@ -807,7 +807,7 @@ fine::Term to_tree(ErlNifEnv *env, ExLazyHTML ex_lazy_html,
                                    static_cast<unsigned int>(tree.size()));
 }
 
-FINE_NIF(to_tree, 0);
+FINE_NIF(to_tree, ERL_NIF_DIRTY_JOB_CPU_BOUND);
 
 std::optional<uintptr_t> get_tag_namespace(ErlNifBinary name) {
   if (strncmp("svg", reinterpret_cast<char *>(name.data), name.size) == 0) {
@@ -952,7 +952,7 @@ ExLazyHTML from_tree(ErlNifEnv *env, std::vector<fine::Term> tree) {
   return ExLazyHTML(fine::make_resource<LazyHTML>(document_ref, nodes, false));
 }
 
-FINE_NIF(from_tree, 0);
+FINE_NIF(from_tree, ERL_NIF_DIRTY_JOB_CPU_BOUND);
 
 lxb_css_selector_list_t *parse_css_selector(lxb_css_parser_t *parser,
                                             ErlNifBinary css_selector) {
@@ -1084,7 +1084,7 @@ ExLazyHTML filter(ErlNifEnv *env, ExLazyHTML ex_lazy_html,
       ex_lazy_html.resource->document_ref, nodes, true));
 }
 
-FINE_NIF(filter, 0);
+FINE_NIF(filter, ERL_NIF_DIRTY_JOB_CPU_BOUND);
 
 bool matches_id(lxb_dom_node_t *node, ErlNifBinary *id) {
   if (node->type == LXB_DOM_NODE_TYPE_ELEMENT) {
@@ -1142,7 +1142,7 @@ ExLazyHTML query_by_id(ErlNifEnv *env, ExLazyHTML ex_lazy_html,
       ex_lazy_html.resource->document_ref, nodes, true));
 }
 
-FINE_NIF(query_by_id, 0);
+FINE_NIF(query_by_id, ERL_NIF_DIRTY_JOB_CPU_BOUND);
 
 ExLazyHTML child_nodes(ErlNifEnv *env, ExLazyHTML ex_lazy_html) {
   auto nodes = std::vector<lxb_dom_node_t *>();
@@ -1158,7 +1158,7 @@ ExLazyHTML child_nodes(ErlNifEnv *env, ExLazyHTML ex_lazy_html) {
       ex_lazy_html.resource->document_ref, nodes, true));
 }
 
-FINE_NIF(child_nodes, 0);
+FINE_NIF(child_nodes, ERL_NIF_DIRTY_JOB_CPU_BOUND);
 
 ExLazyHTML parent_node(ErlNifEnv *env, ExLazyHTML ex_lazy_html) {
   bool is_fragment = ex_lazy_html.resource->document_ref->is_fragment;
@@ -1389,7 +1389,7 @@ std::string text(ErlNifEnv *env, ExLazyHTML ex_lazy_html,
   return content;
 }
 
-FINE_NIF(text, 0);
+FINE_NIF(text, ERL_NIF_DIRTY_JOB_CPU_BOUND);
 
 std::vector<fine::Term> attribute(ErlNifEnv *env, ExLazyHTML ex_lazy_html,
                                   ErlNifBinary name) {
@@ -1415,7 +1415,7 @@ std::vector<fine::Term> attribute(ErlNifEnv *env, ExLazyHTML ex_lazy_html,
   return values;
 }
 
-FINE_NIF(attribute, 0);
+FINE_NIF(attribute, ERL_NIF_DIRTY_JOB_CPU_BOUND);
 
 std::vector<fine::Term> attributes(ErlNifEnv *env, ExLazyHTML ex_lazy_html) {
   auto list = std::vector<fine::Term>();
@@ -1430,7 +1430,7 @@ std::vector<fine::Term> attributes(ErlNifEnv *env, ExLazyHTML ex_lazy_html) {
   return list;
 }
 
-FINE_NIF(attributes, 0);
+FINE_NIF(attributes, ERL_NIF_DIRTY_JOB_CPU_BOUND);
 
 std::tuple<std::vector<ExLazyHTML>, bool> nodes(ErlNifEnv *env,
                                                 ExLazyHTML ex_lazy_html) {
@@ -1444,7 +1444,7 @@ std::tuple<std::vector<ExLazyHTML>, bool> nodes(ErlNifEnv *env,
   return std::make_tuple(list, ex_lazy_html.resource->from_selector);
 }
 
-FINE_NIF(nodes, 0);
+FINE_NIF(nodes, ERL_NIF_DIRTY_JOB_CPU_BOUND);
 
 std::uint64_t num_nodes(ErlNifEnv *env, ExLazyHTML ex_lazy_html) {
   return ex_lazy_html.resource->nodes.size();
@@ -1472,7 +1472,7 @@ std::vector<fine::Term> tag(ErlNifEnv *env, ExLazyHTML ex_lazy_html) {
   return values;
 }
 
-FINE_NIF(tag, 0);
+FINE_NIF(tag, ERL_NIF_DIRTY_JOB_CPU_BOUND);
 
 } // namespace lazy_html
 
