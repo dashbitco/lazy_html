@@ -9,6 +9,8 @@ defmodule LazyHTML.MixProject do
   @github_url "https://github.com/dashbitco/lazy_html"
 
   def project do
+    system_lexbor? = System.get_env("LAZY_HTML_SYSTEM_LEXBOR") in ["true", "1"]
+
     [
       app: :lazy_html,
       version: @version,
@@ -22,10 +24,12 @@ defmodule LazyHTML.MixProject do
       make_env: fn ->
         %{
           "FINE_INCLUDE_DIR" => Fine.include_dir(),
-          "LEXBOR_GIT_SHA" => @lexbor_git_sha
+          "LEXBOR_GIT_SHA" => @lexbor_git_sha,
+          "USE_SYSTEM_LEXBOR" => to_string(system_lexbor?)
         }
       end,
       # Precompilation
+      make_force_build: system_lexbor?,
       make_precompiler: {:nif, CCPrecompiler},
       make_precompiler_url: "#{@github_url}/releases/download/v#{@version}/@{artefact_filename}",
       make_precompiler_filename: "liblazy_html",
