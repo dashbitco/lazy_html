@@ -779,7 +779,7 @@ defimpl Enumerable, for: LazyHTML do
   def slice(_lazy_html), do: {:error, __MODULE__}
 
   def reduce(%LazyHTML{} = lazy_html, acc, fun) do
-    {nodes, _from_selector} = LazyHTML.NIF.nodes(lazy_html)
+    {nodes, _from_selector} = LazyHTML.NIF.nodes(lazy_html, nil)
     Enumerable.reduce(nodes, acc, fun)
   end
 end
