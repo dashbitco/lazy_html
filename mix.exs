@@ -4,7 +4,7 @@ defmodule LazyHTML.MixProject do
   # v3.0.1
   @lexbor_git_sha "7e278c0188489bfce6b71ced0cc900cbb31e6244"
 
-  @version "0.1.17"
+  @version "0.1.18-dev"
   @description "Efficient parsing and querying of HTML documents"
   @github_url "https://github.com/dashbitco/lazy_html"
 
