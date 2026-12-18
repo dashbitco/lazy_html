@@ -1039,6 +1039,10 @@ defmodule LazyHTMLTest do
                <span>world</span>
              >\
              """
+
+      assert inspect(lazy_html, limit: 0) == "#LazyHTML<\n  2 nodes\n  \n  [2 more]\n>"
+      assert inspect(lazy_html, limit: :infinity) == inspect(lazy_html)
+      assert inspect(lazy_html, limit: 2 ** 100) == inspect(lazy_html)
     end
   end
 
