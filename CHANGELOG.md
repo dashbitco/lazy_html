@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [v0.1.17](https://github.com/dashbitco/lazy_html/tree/v0.1.17) (2026-12-18)
+
+### Added
+
+- Added support for linking against the system Lexbor library on Unix with `LAZY_HTML_SYSTEM_LEXBOR=true` ([#51](https://github.com/dashbitco/lazy_html/pull/51))
+
+### Changed
+
+- Updated Lexbor to v3.0.1
+- Moved the remaining unbounded tree operations to dirty CPU schedulers to avoid blocking normal schedulers ([#50](https://github.com/dashbitco/lazy_html/pull/50))
+- Reduced memory use in `inspect/2` by wrapping only the root nodes it displays ([#52](https://github.com/dashbitco/lazy_html/pull/52))
+
 ## [v0.1.16](https://github.com/dashbitco/lazy_html/tree/v0.1.16) (2026-11-25)
 
 ### Fixed
